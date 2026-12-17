@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 /**
  * India Life Simulator - mobile controls refresh.
@@ -77,12 +78,14 @@ export default function World({ onMove, players = [], myId } = {}) {
     }
 
     const buildingColors = ["#d8b18a", "#e1d0b0", "#b9c4c5", "#d2a49a", "#c7c99e", "#c1b0ce"];
+    const solidObstacles = [];
     for (let i = 0; i < 48; i++) {
       const x0 = (i % 12) * 12.5 - 68;
       const z0 = Math.floor(i / 12) * 25 - 37;
       if (Math.abs(x0) < 9 || Math.abs(x0 + 28) < 7 || Math.abs(x0 - 28) < 7) continue;
       const w = 5.5 + (i % 3);
       const h = 6 + ((i * 7) % 15);
+      solidObstacles.push({ x: x0, z: z0, hx: w / 2 + 0.8, hz: 3.9, type: "building" });
       const building = new THREE.Mesh(
         new THREE.BoxGeometry(w, h, 6.5),
         new THREE.MeshStandardMaterial({ color: buildingColors[i % buildingColors.length], roughness: 0.9 })
@@ -122,6 +125,7 @@ export default function World({ onMove, players = [], myId } = {}) {
       const side = i % 2 === 0 ? -1 : 1;
       const tx = side * (13 + (i % 3) * 2);
       const tz = -68 + i * 5.4;
+      solidObstacles.push({ x: tx, z: tz, hx: 1.0, hz: 1.0, type: "tree" });
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 9), trunkMat);
       trunk.position.set(tx, 1.2, tz); trunk.castShadow = true; scene.add(trunk);
       const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.45 + (i % 3) * 0.18, 1), leafMats[i % leafMats.length]);
@@ -187,6 +191,21 @@ export default function World({ onMove, players = [], myId } = {}) {
     }
     scene.add(player);
 
+    // Load production-ready GLB assets when supplied in frontend/public/assets/models.
+    // The procedural avatar remains as a fallback until those licensed assets are added.
+    const gltfLoader = new GLTFLoader();
+    let loadedPlayerModel = null;
+    gltfLoader.load("/assets/models/player.glb", (gltf) => {
+      loadedPlayerModel = gltf.scene;
+      loadedPlayerModel.scale.setScalar(1.0);
+      loadedPlayerModel.position.y = 0;
+      loadedPlayerModel.traverse((node) => {
+        if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; }
+      });
+      player.children.forEach((child) => { child.visible = false; });
+      player.add(loadedPlayerModel);
+    }, undefined, () => { /* Keep the built-in fallback if no model has been installed. */ });
+
     // Demo car
     const car = new THREE.Group();
     const carBody = new THREE.Mesh(
@@ -221,6 +240,17 @@ export default function World({ onMove, players = [], myId } = {}) {
     }
     car.position.set(4, 0, 3);
     scene.add(car);
+    let loadedCarModel = null;
+    gltfLoader.load("/assets/models/car.glb", (gltf) => {
+      loadedCarModel = gltf.scene;
+      loadedCarModel.scale.setScalar(1.0);
+      loadedCarModel.position.y = 0;
+      loadedCarModel.traverse((node) => {
+        if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; }
+      });
+      car.children.forEach((child) => { child.visible = false; });
+      car.add(loadedCarModel);
+    }, undefined, () => { /* Keep the built-in fallback if no model has been installed. */ });
 
     const otherPlayers = new Map();
     const keyState = {};
@@ -287,6 +317,18 @@ export default function World({ onMove, players = [], myId } = {}) {
     };
     window.addEventListener("resize", resize);
 
+    const collidesAt = (nextX, nextZ, radius) => {
+      if (nextX < -77 + radius || nextX > 77 - radius || nextZ < -77 + radius || nextZ > 77 - radius) return true;
+      for (const obstacle of solidObstacles) {
+        const closestX = THREE.MathUtils.clamp(nextX, obstacle.x - obstacle.hx, obstacle.x + obstacle.hx);
+        const closestZ = THREE.MathUtils.clamp(nextZ, obstacle.z - obstacle.hz, obstacle.z + obstacle.hz);
+        const dx = nextX - closestX;
+        const dz = nextZ - closestZ;
+        if (dx * dx + dz * dz < radius * radius) return true;
+      }
+      return false;
+    };
+
     const animate = () => {
       animationId = window.requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.04);
@@ -307,10 +349,14 @@ export default function World({ onMove, players = [], myId } = {}) {
         carSpeed = THREE.MathUtils.clamp(carSpeed, -0.12, 0.32);
         if (Math.abs(carSpeed) > 0.004) heading += steer * 1.45 * dt * (carSpeed >= 0 ? 1 : -1);
         car.rotation.y = heading;
-        car.position.x += Math.sin(heading) * carSpeed * dt * 60;
-        car.position.z += Math.cos(heading) * carSpeed * dt * 60;
-        car.position.x = THREE.MathUtils.clamp(car.position.x, -75, 75);
-        car.position.z = THREE.MathUtils.clamp(car.position.z, -75, 75);
+        const nextCarX = car.position.x + Math.sin(heading) * carSpeed * dt * 60;
+        const nextCarZ = car.position.z + Math.cos(heading) * carSpeed * dt * 60;
+        if (!collidesAt(nextCarX, nextCarZ, 1.65)) {
+          car.position.x = nextCarX;
+          car.position.z = nextCarZ;
+        } else {
+          carSpeed = 0;
+        }
         wheels.forEach((wheel) => { wheel.rotation.x += carSpeed * dt * 8; });
         x = car.position.x;
         z = car.position.z;
@@ -329,8 +375,10 @@ export default function World({ onMove, players = [], myId } = {}) {
           const worldX = inputX * Math.cos(cameraYaw) + inputY * Math.sin(cameraYaw);
           const worldZ = -inputX * Math.sin(cameraYaw) + inputY * Math.cos(cameraYaw);
           const speed = 5.2 * dt;
-          x = THREE.MathUtils.clamp(x + worldX * speed, -75, 75);
-          z = THREE.MathUtils.clamp(z + worldZ * speed, -75, 75);
+          const nextX = x + worldX * speed;
+          const nextZ = z + worldZ * speed;
+          if (!collidesAt(nextX, z, 0.48)) x = nextX;
+          if (!collidesAt(x, nextZ, 0.48)) z = nextZ;
           heading = Math.atan2(worldX, worldZ);
           player.rotation.y = heading;
           const stride = Math.sin(performance.now() * 0.012) * Math.min(0.62, inputLength);
