@@ -66,15 +66,40 @@ export default function World({ onMove, players = [], myId } = {}) {
       road.receiveShadow = true;
       scene.add(road);
     };
-    addRoad(0, 0, 160, 10);
-    addRoad(-28, 0, 8, 160);
-    addRoad(28, 0, 8, 160);
+    addRoad(0, 0, 160, 11);
+    addRoad(-28, 0, 9, 160);
+    addRoad(28, 0, 9, 160);
 
-    const markingMat = new THREE.MeshStandardMaterial({ color: "#f5dfa2" });
-    for (let x = -75; x <= 75; x += 8) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(3, 0.025, 0.16), markingMat);
-      line.position.set(x, 0.14, 0);
-      scene.add(line);
+    // Raised sidewalks and kerbs on both sides of the main avenue.
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: "#c5c1b4", roughness: 0.92 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: "#e4dfd2", roughness: 0.85 });
+    for (const side of [-1, 1]) {
+      const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(160, 0.22, 2.6), sidewalkMat);
+      sidewalk.position.set(0, 0.11, side * 7.0); sidewalk.receiveShadow = true; scene.add(sidewalk);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(160, 0.28, 0.22), curbMat);
+      curb.position.set(0, 0.19, side * 5.55); scene.add(curb);
+      for (const crossX of [-28, 28]) {
+        const sideWalkCross = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 160), sidewalkMat);
+        sideWalkCross.position.set(crossX + side * 6.0, 0.11, 0); scene.add(sideWalkCross);
+      }
+    }
+
+    // Dashed centre line, lane separators and pedestrian crossings.
+    const markingMat = new THREE.MeshStandardMaterial({ color: "#f5dfa2", roughness: 0.7 });
+    const whiteMarkMat = new THREE.MeshStandardMaterial({ color: "#e9eceb", roughness: 0.8 });
+    for (let x = -76; x <= 76; x += 8) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.035, 0.16), markingMat);
+      line.position.set(x, 0.145, 0); scene.add(line);
+    }
+    for (const roadX of [-28, 28]) {
+      for (let z = -76; z <= 76; z += 8) {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 3.4), markingMat);
+        line.position.set(roadX, 0.145, z); scene.add(line);
+      }
+    }
+    for (let stripe = -4; stripe <= 4; stripe++) {
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 2.2), whiteMarkMat);
+      cross.position.set(stripe * 0.82, 0.16, 4.0); scene.add(cross);
     }
 
     const buildingColors = ["#d8b18a", "#e1d0b0", "#b9c4c5", "#d2a49a", "#c7c99e", "#c1b0ce"];
@@ -94,12 +119,31 @@ export default function World({ onMove, players = [], myId } = {}) {
       building.castShadow = true;
       building.receiveShadow = true;
       scene.add(building);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.42, 6.85),
+        new THREE.MeshStandardMaterial({ color: "#77766e", roughness: 0.95 }));
+      plinth.position.set(x0, 0.21, z0); scene.add(plinth);
+      const facadeTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.16, 0.16),
+        new THREE.MeshStandardMaterial({ color: "#e7ddc9", roughness: 0.82 }));
+      for (let bandY = 3.2; bandY < h; bandY += 3.1) {
+        facadeTrim.position.set(x0, bandY, z0 + 3.34);
+        scene.add(facadeTrim.clone());
+      }
+      // Ground-floor storefront with dark glazing and a sign band.
+      const shopGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 1.65, 0.09),
+        new THREE.MeshStandardMaterial({ color: "#294957", metalness: 0.25, roughness: 0.28 }));
+      shopGlass.position.set(x0, 1.42, z0 + 3.34); scene.add(shopGlass);
+      const shopSign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.38, 0.16),
+        new THREE.MeshStandardMaterial({ color: i % 2 ? "#bd714b" : "#3b6970", roughness: 0.8 }));
+      shopSign.position.set(x0, 2.48, z0 + 3.4); scene.add(shopSign);
       const roof = new THREE.Mesh(
         new THREE.BoxGeometry(w + 0.2, 0.3, 6.7),
         new THREE.MeshStandardMaterial({ color: "#777a79" })
       );
       roof.position.set(x0, h + 0.15, z0);
       scene.add(roof);
+      const rooftopTank = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.05, 16),
+        new THREE.MeshStandardMaterial({ color: "#9ca9a8", roughness: 0.75 }));
+      rooftopTank.position.set(x0 + w * 0.25, h + 0.82, z0 - 1.5); scene.add(rooftopTank);
       const windowMat = new THREE.MeshStandardMaterial({ color: "#8dc9dc", emissive: "#183d4b" });
       for (let y = 1.6; y < h - 0.7; y += 2.3) {
         for (let wx = -w / 2 + 1; wx < w / 2 - 0.3; wx += 1.8) {
@@ -128,8 +172,11 @@ export default function World({ onMove, players = [], myId } = {}) {
       solidObstacles.push({ x: tx, z: tz, hx: 1.0, hz: 1.0, type: "tree" });
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 9), trunkMat);
       trunk.position.set(tx, 1.2, tz); trunk.castShadow = true; scene.add(trunk);
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.45 + (i % 3) * 0.18, 1), leafMats[i % leafMats.length]);
-      crown.position.set(tx, 3.1, tz); crown.scale.y = 1.12; crown.castShadow = true; scene.add(crown);
+      for (const [ox, oy, oz, radius] of [[0, 2.75, 0, 0.92], [-0.42, 3.15, 0.08, 0.72], [0.38, 3.18, -0.06, 0.76]]) {
+        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 2), leafMats[i % leafMats.length]);
+        crown.position.set(tx + ox, oy, tz + oz); crown.scale.set(0.9, 1.18, 0.9);
+        crown.castShadow = true; crown.receiveShadow = true; scene.add(crown);
+      }
     }
     const lampMat = new THREE.MeshStandardMaterial({ color: "#303b42", metalness: 0.55, roughness: 0.4 });
     for (let zLamp = -60; zLamp <= 60; zLamp += 20) {
