@@ -195,16 +195,33 @@ export default function World({ onMove, players = [], myId } = {}) {
     // The procedural avatar remains as a fallback until those licensed assets are added.
     const gltfLoader = new GLTFLoader();
     let loadedPlayerModel = null;
-    gltfLoader.load("/assets/models/player.glb", (gltf) => {
+    let characterMixer = null;
+    let idleAction = null;
+    let walkAction = null;
+    let activeCharacterAction = null;
+    gltfLoader.load("https://tevy.dev/models/casual-walker/v1/lod0.glb", (gltf) => {
       loadedPlayerModel = gltf.scene;
-      loadedPlayerModel.scale.setScalar(1.0);
-      loadedPlayerModel.position.y = 0;
+      const bounds = new THREE.Box3().setFromObject(loadedPlayerModel);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      // Model is authored at real-world scale; normalize height to 1.78m.
+      loadedPlayerModel.scale.setScalar(1.78 / Math.max(size.y, 0.001));
+      loadedPlayerModel.position.set(-center.x * loadedPlayerModel.scale.x, -bounds.min.y * loadedPlayerModel.scale.y, -center.z * loadedPlayerModel.scale.z);
       loadedPlayerModel.traverse((node) => {
         if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; }
       });
       player.children.forEach((child) => { child.visible = false; });
       player.add(loadedPlayerModel);
-    }, undefined, () => { /* Keep the built-in fallback if no model has been installed. */ });
+      if (gltf.animations?.length) {
+        characterMixer = new THREE.AnimationMixer(loadedPlayerModel);
+        const idleClip = gltf.animations.find(a => /idle|stand/i.test(a.name)) || gltf.animations[0];
+        const walkClip = gltf.animations.find(a => /walk/i.test(a.name)) || idleClip;
+        idleAction = characterMixer.clipAction(idleClip);
+        walkAction = characterMixer.clipAction(walkClip);
+        activeCharacterAction = idleAction;
+        idleAction.play();
+      }
+    }, undefined, () => { /* Keep the built-in fallback if the external asset host is unavailable. */ });
 
     // Demo car
     const car = new THREE.Group();
@@ -241,16 +258,21 @@ export default function World({ onMove, players = [], myId } = {}) {
     car.position.set(4, 0, 3);
     scene.add(car);
     let loadedCarModel = null;
-    gltfLoader.load("/assets/models/car.glb", (gltf) => {
+    gltfLoader.load("https://cdn.mint.gg/owned-artifacts/a57a53c4de87116ab6b7ec2f44487389aab9e4ca0216954785c25fc9a18b7333", (gltf) => {
       loadedCarModel = gltf.scene;
-      loadedCarModel.scale.setScalar(1.0);
-      loadedCarModel.position.y = 0;
+      const bounds = new THREE.Box3().setFromObject(loadedCarModel);
+      const size = bounds.getSize(new THREE.Vector3());
+      const scale = 4.05 / Math.max(size.z, size.x, 0.001);
+      loadedCarModel.scale.setScalar(scale);
+      const scaledBounds = new THREE.Box3().setFromObject(loadedCarModel);
+      const center = scaledBounds.getCenter(new THREE.Vector3());
+      loadedCarModel.position.set(-center.x, -scaledBounds.min.y, -center.z);
       loadedCarModel.traverse((node) => {
         if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; }
       });
       car.children.forEach((child) => { child.visible = false; });
       car.add(loadedCarModel);
-    }, undefined, () => { /* Keep the built-in fallback if no model has been installed. */ });
+    }, undefined, () => { /* Keep the built-in fallback if the external asset host is unavailable. */ });
 
     const otherPlayers = new Map();
     const keyState = {};
@@ -351,7 +373,7 @@ export default function World({ onMove, players = [], myId } = {}) {
         car.rotation.y = heading;
         const nextCarX = car.position.x + Math.sin(heading) * carSpeed * dt * 60;
         const nextCarZ = car.position.z + Math.cos(heading) * carSpeed * dt * 60;
-        if (!collidesAt(nextCarX, nextCarZ, 1.65)) {
+        if (!collidesAt(nextCarX, nextCarZ, 2.05)) {
           car.position.x = nextCarX;
           car.position.z = nextCarZ;
         } else {
@@ -369,6 +391,11 @@ export default function World({ onMove, players = [], myId } = {}) {
         let inputY = magnitude > 0.04 ? -joy.y : keyboardY;
         const inputLength = Math.hypot(inputX, inputY);
         if (inputLength > 0.05) {
+          if (walkAction && activeCharacterAction !== walkAction) {
+            walkAction.reset().play();
+            if (activeCharacterAction) walkAction.crossFadeFrom(activeCharacterAction, 0.22, true);
+            activeCharacterAction = walkAction;
+          }
           inputX /= Math.max(1, inputLength);
           inputY /= Math.max(1, inputLength);
           // Convert joystick direction into the camera's horizontal frame.
@@ -387,9 +414,15 @@ export default function World({ onMove, players = [], myId } = {}) {
           armPivots[0].rotation.x = -stride * 0.72;
           armPivots[1].rotation.x = stride * 0.72;
         } else {
+          if (idleAction && activeCharacterAction !== idleAction) {
+            idleAction.reset().play();
+            if (activeCharacterAction) idleAction.crossFadeFrom(activeCharacterAction, 0.22, true);
+            activeCharacterAction = idleAction;
+          }
           legPivots.forEach(pivot => pivot.rotation.x *= 0.78);
           armPivots.forEach(pivot => pivot.rotation.x *= 0.78);
         }
+        if (characterMixer) characterMixer.update(dt);
         player.position.set(x, 0, z);
       }
 
