@@ -1,6 +1,6 @@
 databases:
   - name: india-life-db
-    plan: basic-256mb
+    plan: free
     databaseName: india_life
     user: india_user
 
@@ -9,7 +9,7 @@ services:
     name: india-life-api
     runtime: docker
     rootDir: backend
-    plan: starter
+    plan: free
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -19,11 +19,12 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         value: https://india-life-web.onrender.com
+
   - type: web
     name: india-life-web
     runtime: static
     rootDir: frontend
-    buildCommand: npm ci && npm run build
+    buildCommand: npm install && npm run build
     staticPublishPath: ./dist
     envVars:
       - key: VITE_API_URL
