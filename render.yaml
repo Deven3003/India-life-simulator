@@ -1,0 +1,32 @@
+databases:
+  - name: india-life-db
+    plan: basic-256mb
+    databaseName: india_life
+    user: india_user
+
+services:
+  - type: web
+    name: india-life-api
+    runtime: docker
+    rootDir: backend
+    plan: starter
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: india-life-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://india-life-web.onrender.com
+  - type: web
+    name: india-life-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://india-life-api.onrender.com
+      - key: VITE_WS_URL
+        value: wss://india-life-api.onrender.com/ws
