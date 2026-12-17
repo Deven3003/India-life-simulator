@@ -103,41 +103,106 @@ export default function World({ onMove, players = [], myId } = {}) {
           const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.08), windowMat);
           win.position.set(x0 + wx, y, z0 + 3.3);
           scene.add(win);
+          if (i % 2 === 0) {
+            const sill = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.12, 0.42), new THREE.MeshStandardMaterial({ color: "#b8b8ae" }));
+            sill.position.set(x0 + wx, y - 0.48, z0 + 3.48);
+            scene.add(sill);
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.3, 0.055), new THREE.MeshStandardMaterial({ color: "#58666a", metalness: 0.45 }));
+            rail.position.set(x0 + wx, y - 0.27, z0 + 3.68);
+            scene.add(rail);
+          }
         }
       }
     }
 
-    // Player avatar
+    // Street trees and lamps add scale and visual depth to the neighbourhood.
+    const trunkMat = new THREE.MeshStandardMaterial({ color: "#76513a" });
+    const leafMats = ["#477d55", "#5d8e59", "#78995a"].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
+    for (let i = 0; i < 26; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const tx = side * (13 + (i % 3) * 2);
+      const tz = -68 + i * 5.4;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 9), trunkMat);
+      trunk.position.set(tx, 1.2, tz); trunk.castShadow = true; scene.add(trunk);
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.45 + (i % 3) * 0.18, 1), leafMats[i % leafMats.length]);
+      crown.position.set(tx, 3.1, tz); crown.scale.y = 1.12; crown.castShadow = true; scene.add(crown);
+    }
+    const lampMat = new THREE.MeshStandardMaterial({ color: "#303b42", metalness: 0.55, roughness: 0.4 });
+    for (let zLamp = -60; zLamp <= 60; zLamp += 20) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 5.2, 10), lampMat);
+      pole.position.set(6.2, 2.6, zLamp); scene.add(pole);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.08), lampMat);
+      arm.position.set(6.65, 5.1, zLamp); scene.add(arm);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), new THREE.MeshStandardMaterial({ color: "#fff0bd", emissive: "#8b713d", emissiveIntensity: 0.4 }));
+      bulb.position.set(7.15, 5.0, zLamp); scene.add(bulb);
+    }
+
+    // Detailed stylized human avatar (layered clothing, face, hair and articulated limbs)
     const player = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.38, 0.78, 4, 8),
-      new THREE.MeshStandardMaterial({ color: "#e18b3d" })
-    );
-    body.position.y = 0.98;
-    body.castShadow = true;
-    player.add(body);
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.25, 16, 12),
-      new THREE.MeshStandardMaterial({ color: "#c98d63" })
-    );
-    head.position.y = 1.72;
-    player.add(head);
+    const skinMat = new THREE.MeshStandardMaterial({ color: "#b97850", roughness: 0.78 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: "#176b75", roughness: 0.82 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: "#26364a", roughness: 0.9 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: "#20242a", roughness: 0.9 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: "#17191d", roughness: 1 });
+    const makeCapsule = (radius, length, material, position, parent, scale) => {
+      const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 5, 10), material);
+      mesh.position.set(...position);
+      if (scale) mesh.scale.set(...scale);
+      mesh.castShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+    const torso = makeCapsule(0.29, 0.55, shirtMat, [0, 1.08, 0], player, [1.08, 1, 0.78]);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 0.18, 12), skinMat);
+    neck.position.y = 1.53; player.add(neck);
+    const headGroup = new THREE.Group(); headGroup.position.set(0, 1.78, 0.02); player.add(headGroup);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.235, 24, 18), skinMat);
+    head.scale.set(0.9, 1.12, 0.92); head.castShadow = true; headGroup.add(head);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+    hair.position.y = 0.075; hair.scale.set(1.02, 0.95, 1); headGroup.add(hair);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: "#17191d" });
+    for (const ex of [-0.085, 0.085]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), eyeMat);
+      eye.position.set(ex, 0.015, 0.205); headGroup.add(eye);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), skinMat);
+    nose.position.set(0, -0.045, 0.22); headGroup.add(nose);
+    const armPivots = [];
+    for (const side of [-1, 1]) {
+      const pivot = new THREE.Group(); pivot.position.set(side * 0.32, 1.34, 0); player.add(pivot);
+      makeCapsule(0.105, 0.42, shirtMat, [0, -0.22, 0], pivot, [1, 1, 1]);
+      const elbow = new THREE.Group(); elbow.position.y = -0.43; pivot.add(elbow);
+      makeCapsule(0.085, 0.38, skinMat, [0, -0.2, 0], elbow);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), skinMat);
+      hand.position.y = -0.43; elbow.add(hand);
+      armPivots.push(pivot);
+    }
+    const legPivots = [];
+    for (const side of [-1, 1]) {
+      const pivot = new THREE.Group(); pivot.position.set(side * 0.145, 0.73, 0); player.add(pivot);
+      makeCapsule(0.13, 0.42, pantsMat, [0, -0.24, 0], pivot);
+      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), shoeMat);
+      shoe.scale.set(0.9, 0.55, 1.45); shoe.position.set(0, -0.52, 0.07); pivot.add(shoe);
+      legPivots.push(pivot);
+    }
     scene.add(player);
 
     // Demo car
     const car = new THREE.Group();
     const carBody = new THREE.Mesh(
-      new THREE.BoxGeometry(2.15, 0.72, 3.7),
-      new THREE.MeshStandardMaterial({ color: "#d84b3e", metalness: 0.12, roughness: 0.58 })
+      new THREE.SphereGeometry(1, 24, 16),
+      new THREE.MeshStandardMaterial({ color: "#b92f2b", metalness: 0.22, roughness: 0.38 })
     );
-    carBody.position.y = 0.82;
+    carBody.position.y = 0.78;
+    carBody.scale.set(1.12, 0.43, 1.95);
     carBody.castShadow = true;
     car.add(carBody);
     const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(1.65, 0.78, 1.85),
-      new THREE.MeshStandardMaterial({ color: "#9fc8d7", metalness: 0.08, roughness: 0.28 })
+      new THREE.SphereGeometry(1, 20, 14),
+      new THREE.MeshStandardMaterial({ color: "#6fa9bd", metalness: 0.18, roughness: 0.22 })
     );
-    cabin.position.set(0, 1.48, -0.15);
+    cabin.position.set(0, 1.32, -0.12);
+    cabin.scale.set(0.78, 0.48, 0.92);
     car.add(cabin);
     const wheels = [];
     const wheelMat = new THREE.MeshStandardMaterial({ color: "#202326" });
@@ -268,6 +333,14 @@ export default function World({ onMove, players = [], myId } = {}) {
           z = THREE.MathUtils.clamp(z + worldZ * speed, -75, 75);
           heading = Math.atan2(worldX, worldZ);
           player.rotation.y = heading;
+          const stride = Math.sin(performance.now() * 0.012) * Math.min(0.62, inputLength);
+          legPivots[0].rotation.x = stride;
+          legPivots[1].rotation.x = -stride;
+          armPivots[0].rotation.x = -stride * 0.72;
+          armPivots[1].rotation.x = stride * 0.72;
+        } else {
+          legPivots.forEach(pivot => pivot.rotation.x *= 0.78);
+          armPivots.forEach(pivot => pivot.rotation.x *= 0.78);
         }
         player.position.set(x, 0, z);
       }
@@ -413,12 +486,13 @@ export default function World({ onMove, players = [], myId } = {}) {
         {driving ? "Exit vehicle" : "Enter car"}
       </button>
       <div style={{
-        position: "absolute", zIndex: 3, left: "50%", bottom: 20,
+        position: "absolute", zIndex: 3, left: "50%", bottom: 14,
         transform: "translateX(-50%)", padding: "7px 11px",
         borderRadius: 10, background: "#101923b8", color: "#e5edf2",
-        fontSize: 10, whiteSpace: "nowrap", pointerEvents: "none"
+        fontSize: 10, whiteSpace: "nowrap", pointerEvents: "none",
+        maxWidth: "calc(100% - 190px)", overflow: "hidden", textOverflow: "ellipsis"
       }}>
-        Drag open area to look around · Release joystick to stop
+        Drag to look · Release joystick to stop
       </div>
     </div>
   );
