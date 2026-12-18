@@ -42,6 +42,8 @@ export default function World({ onMove, players = [], myId } = {}) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
     mount.appendChild(renderer.domElement);
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x66745a, 2.0));
@@ -59,7 +61,21 @@ export default function World({ onMove, players = [], myId } = {}) {
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const roadMat = new THREE.MeshStandardMaterial({ color: "#343a40", roughness: 0.95 });
+    const asphaltCanvas = document.createElement("canvas");
+    asphaltCanvas.width = 256; asphaltCanvas.height = 256;
+    const asphaltCtx = asphaltCanvas.getContext("2d");
+    asphaltCtx.fillStyle = "#34383d"; asphaltCtx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 9500; i++) {
+      const shade = 35 + Math.floor(Math.random() * 35);
+      asphaltCtx.fillStyle = `rgba(${shade},${shade},${shade},${0.12 + Math.random() * 0.2})`;
+      const size = Math.random() * 1.6 + 0.35;
+      asphaltCtx.fillRect(Math.random() * 256, Math.random() * 256, size, size);
+    }
+    const asphaltTexture = new THREE.CanvasTexture(asphaltCanvas);
+    asphaltTexture.wrapS = asphaltTexture.wrapT = THREE.RepeatWrapping;
+    asphaltTexture.repeat.set(9, 2);
+    asphaltTexture.colorSpace = THREE.SRGBColorSpace;
+    const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTexture, color: "#bfc3c7", roughness: 0.96 });
     const addRoad = (x, z, w, d) => {
       const road = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), roadMat);
       road.position.set(x, 0.06, z);
@@ -102,82 +118,75 @@ export default function World({ onMove, players = [], myId } = {}) {
       cross.position.set(stripe * 0.82, 0.16, 4.0); scene.add(cross);
     }
 
-    const buildingColors = ["#d8b18a", "#e1d0b0", "#b9c4c5", "#d2a49a", "#c7c99e", "#c1b0ce"];
     const solidObstacles = [];
-    for (let i = 0; i < 48; i++) {
-      const x0 = (i % 12) * 12.5 - 68;
-      const z0 = Math.floor(i / 12) * 25 - 37;
-      if (Math.abs(x0) < 9 || Math.abs(x0 + 28) < 7 || Math.abs(x0 - 28) < 7) continue;
-      const w = 5.5 + (i % 3);
-      const h = 6 + ((i * 7) % 15);
-      solidObstacles.push({ x: x0, z: z0, hx: w / 2 + 0.8, hz: 3.9, type: "building" });
-      const building = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, 6.5),
-        new THREE.MeshStandardMaterial({ color: buildingColors[i % buildingColors.length], roughness: 0.9 })
-      );
-      building.position.set(x0, h / 2, z0);
-      building.castShadow = true;
-      building.receiveShadow = true;
-      scene.add(building);
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.42, 6.85),
-        new THREE.MeshStandardMaterial({ color: "#77766e", roughness: 0.95 }));
-      plinth.position.set(x0, 0.21, z0); scene.add(plinth);
-      const facadeTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.16, 0.16),
-        new THREE.MeshStandardMaterial({ color: "#e7ddc9", roughness: 0.82 }));
-      for (let bandY = 3.2; bandY < h; bandY += 3.1) {
-        facadeTrim.position.set(x0, bandY, z0 + 3.34);
-        scene.add(facadeTrim.clone());
-      }
-      // Ground-floor storefront with dark glazing and a sign band.
-      const shopGlass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 1.65, 0.09),
-        new THREE.MeshStandardMaterial({ color: "#294957", metalness: 0.25, roughness: 0.28 }));
-      shopGlass.position.set(x0, 1.42, z0 + 3.34); scene.add(shopGlass);
-      const shopSign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.38, 0.16),
-        new THREE.MeshStandardMaterial({ color: i % 2 ? "#bd714b" : "#3b6970", roughness: 0.8 }));
-      shopSign.position.set(x0, 2.48, z0 + 3.4); scene.add(shopSign);
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.2, 0.3, 6.7),
-        new THREE.MeshStandardMaterial({ color: "#777a79" })
-      );
-      roof.position.set(x0, h + 0.15, z0);
-      scene.add(roof);
-      const rooftopTank = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.05, 16),
-        new THREE.MeshStandardMaterial({ color: "#9ca9a8", roughness: 0.75 }));
-      rooftopTank.position.set(x0 + w * 0.25, h + 0.82, z0 - 1.5); scene.add(rooftopTank);
-      const windowMat = new THREE.MeshStandardMaterial({ color: "#8dc9dc", emissive: "#183d4b" });
-      for (let y = 1.6; y < h - 0.7; y += 2.3) {
-        for (let wx = -w / 2 + 1; wx < w / 2 - 0.3; wx += 1.8) {
-          const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.08), windowMat);
-          win.position.set(x0 + wx, y, z0 + 3.3);
-          scene.add(win);
-          if (i % 2 === 0) {
-            const sill = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.12, 0.42), new THREE.MeshStandardMaterial({ color: "#b8b8ae" }));
-            sill.position.set(x0 + wx, y - 0.48, z0 + 3.48);
-            scene.add(sill);
-            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.3, 0.055), new THREE.MeshStandardMaterial({ color: "#58666a", metalness: 0.45 }));
-            rail.position.set(x0 + wx, y - 0.27, z0 + 3.68);
-            scene.add(rail);
-          }
-        }
-      }
-    }
+    // Actual textured CC0 city building model, instanced around the road grid.
+    const cityBuildingURL = "https://cdn.mint.gg/owned-artifacts/45dece1a5ddba598c2d931ff6c5715c9efe5457bd4642381aed5af4e02e15aed";
+    const cityBuildingPlacements = [
+      [-49, -18], [-12, -18], [12, -18], [49, -18],
+      [-49, 18], [-12, 18], [12, 18], [49, 18],
+      [-49, 39], [-12, 39], [12, 39], [49, 39]
+    ];
+    const buildingFallbackGroup = new THREE.Group();
+    const buildingColors = ["#d8b18a", "#e1d0b0", "#b9c4c5", "#d2a49a", "#c7c99e", "#c1b0ce"];
+    cityBuildingPlacements.forEach(([x0, z0], i) => {
+      const w = 9.5;
+      const h = 14.5;
+      const building = new THREE.Mesh(new THREE.BoxGeometry(w, h, 9), new THREE.MeshStandardMaterial({ color: buildingColors[i % buildingColors.length], roughness: 0.9 }));
+      building.position.set(x0, h / 2, z0); building.castShadow = true; building.receiveShadow = true;
+      buildingFallbackGroup.add(building);
+    });
+    scene.add(buildingFallbackGroup);
+    cityBuildingPlacements.forEach(([bx, bz]) => solidObstacles.push({ x: bx, z: bz, hx: 5.4, hz: 5.0, type: "building" }));
+    const environmentLoader = new GLTFLoader();
+    environmentLoader.load(cityBuildingURL, (gltf) => {
+      const source = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(source);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const scale = 14.5 / Math.max(size.y, 0.001);
+      cityBuildingPlacements.forEach(([bx, bz]) => {
+        const instance = source.clone(true);
+        instance.scale.setScalar(scale);
+        instance.position.set(bx - center.x * scale, -bounds.min.y * scale, bz - center.z * scale);
+        instance.traverse((node) => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
+        scene.add(instance);
+      });
+      buildingFallbackGroup.visible = false;
+    }, undefined, () => { /* Keep procedural fallback if the public asset host is unavailable. */ });
 
-    // Street trees and lamps add scale and visual depth to the neighbourhood.
-    const trunkMat = new THREE.MeshStandardMaterial({ color: "#76513a" });
-    const leafMats = ["#477d55", "#5d8e59", "#78995a"].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
-    for (let i = 0; i < 26; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const tx = side * (13 + (i % 3) * 2);
-      const tz = -68 + i * 5.4;
-      solidObstacles.push({ x: tx, z: tz, hx: 1.0, hz: 1.0, type: "tree" });
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 9), trunkMat);
-      trunk.position.set(tx, 1.2, tz); trunk.castShadow = true; scene.add(trunk);
-      for (const [ox, oy, oz, radius] of [[0, 2.75, 0, 0.92], [-0.42, 3.15, 0.08, 0.72], [0.38, 3.18, -0.06, 0.76]]) {
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 2), leafMats[i % leafMats.length]);
-        crown.position.set(tx + ox, oy, tz + oz); crown.scale.set(0.9, 1.18, 0.9);
-        crown.castShadow = true; crown.receiveShadow = true; scene.add(crown);
-      }
+    // Lightweight authored palm model replaces the old faceted ball-canopy trees.
+    const treeFallbackGroup = new THREE.Group();
+    const treePlacements = [
+      [-65, -9], [-45, -9], [-8, -9], [8, -9], [45, -9], [65, -9],
+      [-65, 9], [-45, 9], [-8, 9], [8, 9], [45, 9], [65, 9],
+      [-35, -55], [-21, -55], [21, -55], [35, -55],
+      [-35, 55], [-21, 55], [21, 55], [35, 55]
+    ];
+    treePlacements.forEach(([tx, tz]) => solidObstacles.push({ x: tx, z: tz, hx: 0.9, hz: 0.9, type: "tree" }));
+    for (const [tx, tz] of treePlacements) {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 3.0, 8), new THREE.MeshStandardMaterial({ color: "#79563b" }));
+      trunk.position.set(tx, 1.5, tz); treeFallbackGroup.add(trunk);
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 1), new THREE.MeshStandardMaterial({ color: "#477d55" }));
+      crown.position.set(tx, 3.4, tz); treeFallbackGroup.add(crown);
     }
+    scene.add(treeFallbackGroup);
+    environmentLoader.load("https://mint.gg/examples/library-imports/low-poly-tall-palm-tree.glb", (gltf) => {
+      const source = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(source);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const scale = 7.0 / Math.max(size.y, 0.001);
+      treePlacements.forEach(([tx, tz], index) => {
+        const palm = source.clone(true);
+        palm.scale.setScalar(scale);
+        palm.position.set(tx - center.x * scale, -bounds.min.y * scale, tz - center.z * scale);
+        palm.rotation.y = (index % 4) * Math.PI / 2;
+        palm.traverse((node) => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
+        scene.add(palm);
+      });
+      treeFallbackGroup.visible = false;
+    }, undefined, () => { /* Keep procedural fallback if the public asset host is unavailable. */ });
+
     const lampMat = new THREE.MeshStandardMaterial({ color: "#303b42", metalness: 0.55, roughness: 0.4 });
     for (let zLamp = -60; zLamp <= 60; zLamp += 20) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 5.2, 10), lampMat);
